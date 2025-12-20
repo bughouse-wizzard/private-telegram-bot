@@ -1454,6 +1454,7 @@ class ServerSquad(Base):
     
     is_available = Column(Boolean, default=True)
     is_trial_eligible = Column(Boolean, default=False, nullable=False)
+    is_default = Column(Boolean, default=False, nullable=False)
     
     price_kopeks = Column(Integer, default=0)
     
@@ -1492,6 +1493,10 @@ class ServerSquad(Base):
             return "Переполнен"
         else:
             return "Доступен"
+    
+    @property
+    def default_status(self) -> str:
+        return "⭐️ По умолчанию" if self.is_default else "Обычный"
 
 
 class SubscriptionServer(Base):

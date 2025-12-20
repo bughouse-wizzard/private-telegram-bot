@@ -12,6 +12,7 @@ from app.database.crud.server_squad import (
     get_available_server_squads,
     get_server_ids_by_uuids,
     get_server_squad_by_uuid,
+    get_default_server_squad,
 )
 from app.database.crud.subscription import (
     add_subscription_servers,
@@ -1136,6 +1137,7 @@ class MiniAppSubscriptionPurchaseService:
 
         await mark_user_as_had_paid_subscription(db, user)
 
+        # Добавляем пользователя к выбранным серверам
         if pricing.server_ids:
             try:
                 await add_subscription_servers(
@@ -1147,6 +1149,23 @@ class MiniAppSubscriptionPurchaseService:
                 await add_user_to_servers(db, pricing.server_ids)
             except Exception as error:  # pragma: no cover - defensive logging
                 logger.error("Failed to register subscription servers: %s", error)
+        else:
+            # Если пользователь не выбрал конкретные серверы, добавляем его в сквад по умолчанию
+            try:
+                default_squad = await get_default_server_squad(db)
+                if default_squad:
+                    logger.info(f"Adding user {user.id} to default squad {default_squad.id} ({default_squad.display_name})")
+                    await add_subscription_servers(
+                        db,
+                        subscription,
+                        [default_squad.id],
+                        {},  # Пустой словарь цен, так как это сквад по умолчанию
+                    )
+                    await add_user_to_servers(db, [default_squad.id])
+                else:
+                    logger.info(f"No default squad found for user {user.id}")
+            except Exception as error:  # pragma: no cover - defensive logging
+                logger.error("Failed to add user to default squad: %s", error)
 
         subscription_service = SubscriptionService()
         try:

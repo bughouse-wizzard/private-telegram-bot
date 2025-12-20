@@ -12,7 +12,7 @@ from aiogram import Bot
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
-from app.database.crud.server_squad import get_server_ids_by_uuids
+from app.database.crud.server_squad import get_server_ids_by_uuids, get_default_server_squad
 from app.database.crud.subscription import (
     add_subscription_servers,
     calculate_subscription_total_cost,
@@ -447,6 +447,22 @@ class SubscriptionRenewalService:
 
         server_ids = pricing.server_ids or []
         server_prices_for_period = pricing.details.get("servers_individual_prices", [])
+        
+        # Если при продлении не указаны серверы, добавляем пользователя в сквад по умолчанию
+        if not server_ids:
+            try:
+                default_squad = await get_default_server_squad(db)
+                if default_squad:
+                    logger.info(f"Adding user {user.id} to default squad {default_squad.id} on subscription renewal")
+                    server_ids = [default_squad.id]
+                    server_prices_for_period = {}  # Пустой словарь цен для сквада по умолчанию
+            except Exception as error:  # pragma: no cover - defensive logging
+                logger.warning(
+                    "Failed to get default squad for subscription renewal %s: %s",
+                    subscription_after.id,
+                    error,
+                )
+        
         if server_ids:
             try:
                 await add_subscription_servers(

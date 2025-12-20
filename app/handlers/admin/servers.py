@@ -17,6 +17,9 @@ from app.database.crud.server_squad import (
     get_available_server_squads,
     update_server_squad_promo_groups,
     get_server_connected_users,
+    get_default_server_squad,
+    set_default_server_squad,
+    remove_default_server_squad,
 )
 from app.database.crud.promo_group import get_promo_groups_with_counts
 from app.services.remnawave_service import RemnaWaveService
@@ -36,6 +39,7 @@ def _build_server_edit_view(server):
     )
 
     trial_status = "✅ Да" if server.is_trial_eligible else "⚪️ Нет"
+    default_status = "⭐️ Да" if server.is_default else "⚪️ Нет"
 
     text = f"""
 🌐 <b>Редактирование сервера</b>
@@ -54,6 +58,7 @@ def _build_server_edit_view(server):
 • Текущих пользователей: {server.current_users}
 • Промогруппы: {promo_groups_text}
 • Выдача триала: {trial_status}
+• Сквад по умолчанию: {default_status}
 
 <b>Описание:</b>
 {server.description or 'Не указано'}
@@ -87,6 +92,12 @@ def _build_server_edit_view(server):
             types.InlineKeyboardButton(
                 text="🎁 Выдавать сквад" if not server.is_trial_eligible else "🚫 Не выдавать сквад",
                 callback_data=f"admin_server_trial_{server.id}",
+            ),
+        ],
+        [
+            types.InlineKeyboardButton(
+                text="⭐️ Сделать по умолчанию" if not server.is_default else "🚫 Убрать по умолчанию",
+                callback_data=f"admin_server_default_{server.id}",
             ),
         ],
         [
@@ -562,6 +573,47 @@ async def toggle_server_trial_assignment(
 
     text, keyboard = _build_server_edit_view(server)
 
+    await callback.message.edit_text(
+        text,
+        reply_markup=keyboard,
+        parse_mode="HTML"
+    )
+
+
+@admin_required
+@error_handler
+async def toggle_server_default_assignment(
+    callback: types.CallbackQuery,
+    db_user: User,
+    db: AsyncSession
+):
+    """Переключает статус сквада по умолчанию."""
+    
+    server_id = int(callback.data.split('_')[-1])
+    server = await get_server_squad_by_id(db, server_id)
+    
+    if not server:
+        await callback.answer("❌ Сервер не найден!", show_alert=True)
+        return
+    
+    if server.is_default:
+        # Если сквад уже является сквадом по умолчанию, снимаем флаг
+        await remove_default_server_squad(db)
+        await callback.answer("✅ Сквад убран из сквадов по умолчанию")
+    else:
+        # Если сквад не является сквадом по умолчанию, делаем его таковым
+        updated_server = await set_default_server_squad(db, server_id)
+        if updated_server:
+            await callback.answer(f"✅ Сквад '{updated_server.display_name}' установлен как сквад по умолчанию")
+        else:
+            await callback.answer("❌ Ошибка установки сквада по умолчанию", show_alert=True)
+            return
+    
+    # Обновляем информацию о сервере
+    server = await get_server_squad_by_id(db, server_id)
+    
+    text, keyboard = _build_server_edit_view(server)
+    
     await callback.message.edit_text(
         text,
         reply_markup=keyboard,
@@ -1298,6 +1350,7 @@ def register_handlers(dp: Dispatcher):
     )
     dp.callback_query.register(toggle_server_availability, F.data.startswith("admin_server_toggle_"))
     dp.callback_query.register(toggle_server_trial_assignment, F.data.startswith("admin_server_trial_"))
+    dp.callback_query.register(toggle_server_default_assignment, F.data.startswith("admin_server_default_"))
     dp.callback_query.register(show_server_users, F.data.startswith("admin_server_users_"))
 
     dp.callback_query.register(start_server_edit_name, F.data.startswith("admin_server_edit_name_"))

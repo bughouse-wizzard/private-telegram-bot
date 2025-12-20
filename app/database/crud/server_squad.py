@@ -719,3 +719,79 @@ async def sync_server_user_counts(db: AsyncSession) -> int:
         logger.error(f"Ошибка синхронизации счетчиков пользователей: {e}")
         await db.rollback()
         return 0
+
+
+async def get_default_server_squad(db: AsyncSession) -> Optional[ServerSquad]:
+    """Возвращает сквад по умолчанию."""
+    
+    result = await db.execute(
+        select(ServerSquad)
+        .options(selectinload(ServerSquad.allowed_promo_groups))
+        .where(ServerSquad.is_default == True)
+        .limit(1)
+    )
+    
+    return result.scalar_one_or_none()
+
+
+async def set_default_server_squad(db: AsyncSession, server_id: int) -> Optional[ServerSquad]:
+    """Устанавливает сквад по умолчанию, снимая флаг с других сквадов."""
+    
+    # Сначала снимаем флаг is_default со всех сквадов
+    await db.execute(
+        update(ServerSquad)
+        .values(is_default=False)
+    )
+    
+    # Устанавливаем флаг is_default для указанного сквада
+    await db.execute(
+        update(ServerSquad)
+        .where(ServerSquad.id == server_id)
+        .values(is_default=True)
+    )
+    
+    await db.commit()
+    
+    # Возвращаем обновленный сквад
+    return await get_server_squad_by_id(db, server_id)
+
+
+async def remove_default_server_squad(db: AsyncSession) -> bool:
+    """Снимает флаг is_default со всех сквадов."""
+    
+    try:
+        await db.execute(
+            update(ServerSquad)
+            .values(is_default=False)
+        )
+        await db.commit()
+        logger.info("✅ Снят флаг is_default со всех сквадов")
+        return True
+        
+    except Exception as e:
+        logger.error(f"Ошибка снятия флага is_default: {e}")
+        await db.rollback()
+        return False
+
+
+async def get_default_server_squad_uuid(db: AsyncSession) -> Optional[str]:
+    """Возвращает UUID сквада по умолчанию."""
+    
+    squad = await get_default_server_squad(db)
+    return squad.squad_uuid if squad else None
+
+
+async def get_default_server_squad_for_promo_group(db: AsyncSession, promo_group_id: int) -> Optional[ServerSquad]:
+    """Возвращает сквад по умолчанию для указанной промогруппы."""
+    
+    result = await db.execute(
+        select(ServerSquad)
+        .options(selectinload(ServerSquad.allowed_promo_groups))
+        .where(
+            ServerSquad.is_default == True,
+            ServerSquad.allowed_promo_groups.any(PromoGroup.id == promo_group_id)
+        )
+        .limit(1)
+    )
+    
+    return result.scalar_one_or_none()

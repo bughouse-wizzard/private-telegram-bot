@@ -23,7 +23,7 @@ yookassa==3.7.0
 nalogo
 
 # Логирование и мониторинг
-structlog==23.2.0
+structlog==25.5.0
 
 # Планировщик задач для техработ
 APScheduler==3.11.0
